@@ -6,7 +6,7 @@
 //   3. three.js のシーン準備ができたら createApp(ctx) を呼ぶ
 // createApp は {update?(dt)} を返せば毎フレーム呼ばれる。
 
-import {createPoseFilter} from './pose-filter.js'
+import {createPoseFilter, SMOOTH_PRESETS} from './pose-filter.js'
 
 const CAMERA_HEIGHT = 1.5 // 初期カメラの高さ。地面 y=0 からの距離がワールドの縮尺（≒メートル）になる
 
@@ -14,9 +14,10 @@ export function startAR({canvas, createApp}) {
   let app = null
   let last = performance.now()
   let camera = null
-  // カメラ姿勢の震えを抑える（?smooth=0 で無効にして比較できる）
-  const smoothing = new URLSearchParams(location.search).get('smooth') !== '0'
-  const poseFilter = createPoseFilter()
+  // カメラ姿勢の震えを抑える。?smooth=0（なし）/ 1（弱）/ 2（標準・既定）/ 3（強）
+  const level = new URLSearchParams(location.search).get('smooth') ?? '2'
+  const smoothing = level !== '0'
+  const poseFilter = createPoseFilter(SMOOTH_PRESETS[level] || SMOOTH_PRESETS[2])
 
   const appModule = {
     name: 'app',

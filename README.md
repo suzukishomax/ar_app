@@ -26,7 +26,7 @@ AR 空間に固定されたチャットルーム。1 つのルームで複数人
 | `?design=simple` / `?design=future` | 最初に表示するデザイン |
 | `?desktop` | PC 用プレビュー（カメラなし）。複数タブで開けばチャットの動作確認ができる |
 | `?demo` | サンプル会話を表示（DB には保存しない） |
-| `?smooth=0` | カメラ姿勢の震え止め（平滑化）を切る。効果の比較用 |
+| `?smooth=0`〜`3` | カメラ姿勢の震え止めの強さ。0 = なし / 1 = 弱 / 2 = 標準（既定） / 3 = 強 |
 
 例: `https://<user>.github.io/<repo>/feature-ar-chat/?desktop&demo&design=future`
 
