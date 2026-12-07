@@ -34,6 +34,8 @@ export function createBoard({scene, camera, uid}) {
   let dragging = false
   let maxScroll = 0
   let snapTo = null
+  const toPlay = new Set() // 3D 化できたら再生するスタンプのメッセージ ID
+  const raycaster = new THREE.Raycaster()
 
   function setTheme(next) {
     theme = next
@@ -66,8 +68,10 @@ export function createBoard({scene, camera, uid}) {
     root.rotation.set(0, Math.atan2(-dir.x, -dir.z), 0) // +z（表面）をカメラへ向ける
   }
 
-  function add(msg) {
+  /** @param {{animate?: boolean}} [opts] animate = スタンプならアニメーションを再生する */
+  function add(msg, {animate = false} = {}) {
     if (!msg?.id || messages.some((m) => m.id === msg.id)) return
+    if (animate && msg.stamp) toPlay.add(msg.id)
     messages.push(msg)
     if (messages.length > KEEP) messages.splice(0, messages.length - KEEP)
     queueBuild(msg)
@@ -94,6 +98,7 @@ export function createBoard({scene, camera, uid}) {
     layout()
     view.y = view.targetY
     view.setOpacity(0)
+    if (view.stamp && toPlay.delete(view.id)) view.stamp.play()
 
     if (view.mine) {
       snapTo = 0 // 自分の発言は必ず最新位置へ
@@ -167,9 +172,22 @@ export function createBoard({scene, camera, uid}) {
       v.group.position.y = v.y
       const appear = theme.animate(v)
       const y0 = v.y - scroll
-      v.setOpacity(theme.fade(y0, y0 + v.height) * appear)
+      v.stamp?.update(dt, camera)
+      // 飛んでいくスタンプはボードの表示範囲外でも見せる
+      v.setOpacity(v.stamp?.forceVisible ? 1 : theme.fade(y0, y0 + v.height) * appear)
     }
     decor?.update(dt, scroll)
+  }
+
+  /** 画面タップ（ndc = -1〜1 の座標）。スタンプに当たったら再生して true */
+  function tap(ndc) {
+    const targets = views.filter((v) => v.stamp && v.group.visible).map((v) => v.stamp.hit)
+    if (!targets.length) return false
+    raycaster.setFromCamera(ndc, camera)
+    const hit = raycaster.intersectObjects(targets, false)[0]
+    if (!hit) return false
+    views.find((v) => v.stamp?.hit === hit.object).stamp.play()
+    return true
   }
 
   function dispose() {
@@ -181,5 +199,5 @@ export function createBoard({scene, camera, uid}) {
     root.removeFromParent()
   }
 
-  return {setTheme, place, add, update, dragStart, dragMove, dragEnd, dispose}
+  return {setTheme, place, add, update, dragStart, dragMove, dragEnd, tap, dispose}
 }

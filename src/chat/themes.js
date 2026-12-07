@@ -63,6 +63,7 @@ const simple = {
     glow: 0,
     labelH: 0.014,
     labelGap: 0.004,
+    stampSize: 0.12,
     colors: {
       mine: {front: '#ffffff', sideNear: '#0b9a48', sideFar: '#022814', frame: '#06c755', frameSide: '#03803a'},
       other: {front: '#ffffff', sideNear: '#6b7078', sideFar: '#15171b', frame: '#ffffff', frameSide: '#8a8f98'},
@@ -120,6 +121,7 @@ const future = {
     glow: 0.4,
     labelH: 0.018,
     labelGap: 0.008,
+    stampSize: 0.17,
     colors: {
       mine: {front: '#b4fbff', sideNear: '#0b78b8', sideFar: '#010a1c', frame: '#3ff0ff', frameSide: '#0a4a6a', glow: '#22d8ff'},
       other: {front: '#ffe81f', sideNear: '#c27000', sideFar: '#1a0700', frame: '#ffc21f', frameSide: '#6a4200', glow: '#ff9d00'},

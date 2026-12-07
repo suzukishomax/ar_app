@@ -10,6 +10,11 @@ export function startDesktop({canvas, createApp}) {
   const scene = new THREE.Scene()
   scene.background = new THREE.Color('#1b2029')
   scene.add(new THREE.GridHelper(10, 40, '#3a4250', '#2a303a'))
+  // AR 側（ar.js）と同じライト（立体スタンプの陰影用）
+  scene.add(new THREE.AmbientLight(0xffffff, 1.2))
+  const sun = new THREE.DirectionalLight(0xffffff, 1.5)
+  sun.position.set(1, 4, 2)
+  scene.add(sun)
 
   const camera = new THREE.PerspectiveCamera(60, 1, 0.01, 100)
   camera.position.set(0, 1.5, 0)

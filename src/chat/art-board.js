@@ -13,6 +13,7 @@
 import * as THREE from 'three'
 import {ensureFont, fontString} from './fonts.js'
 import {renderTextCanvas, canvasTexture, PX_PER_M} from './text-canvas.js'
+import {createStamp} from './stamps.js'
 
 const KEEP = 60 // 3D 化して保持する最大件数
 const CELL = 96 // アトラスの 1 文字のピクセル数
@@ -41,6 +42,8 @@ export function createArtBoard({scene, camera, uid}) {
   let dragging = false
   let snapTo = null
   let time = 0
+  const toPlay = new Set() // 3D 化できたら再生するスタンプのメッセージ ID
+  const raycaster = new THREE.Raycaster()
 
   function place() {
     const dir = new THREE.Vector3()
@@ -53,12 +56,13 @@ export function createArtBoard({scene, camera, uid}) {
     root.rotation.set(0, Math.atan2(-dir.x, -dir.z), 0)
   }
 
-  function add(msg) {
+  function add(msg, {animate = false} = {}) {
     if (!msg?.id || messages.some((m) => m.id === msg.id)) return
     messages.push(msg)
+    if (animate && msg.stamp) toPlay.add(msg.id)
     chain = chain
       .then(async () => {
-        const item = await buildItem(msg, msg.uid === uid)
+        const item = msg.stamp ? buildStampItem(msg, msg.uid === uid) : await buildItem(msg, msg.uid === uid)
         if (disposed) return item.dispose()
         const target = snapTo ?? focus // 移動中なら行き先で判定
         const atLatest = items.length === 0 || target > items.length - 1.5
@@ -72,6 +76,7 @@ export function createArtBoard({scene, camera, uid}) {
         if (items.length === 1) focus = 0
         // 最新を見ていた or 自分の発言なら、新しいメッセージを主にする（文字が飛んできて組み上がる）
         if (atLatest || item.mine) snapTo = items.length - 1
+        if (item.stamp && toPlay.delete(msg.id)) item.stamp.play()
       })
       .catch((e) => console.error('[chat] build failed', e))
   }
@@ -118,7 +123,22 @@ export function createArtBoard({scene, camera, uid}) {
     const fi = THREE.MathUtils.clamp(Math.round(focus), 0, max)
     const focusHalf = items[fi] ? (items[fi].blockH * items[fi].baseSize) / 2 : 0.1
 
-    items.forEach((item, i) => item.update(i - focus, focusHalf, focus, time))
+    items.forEach((item, i) => {
+      item.update(i - focus, focusHalf, focus, time)
+      item.stamp?.update(dt, camera)
+    })
+  }
+
+  function tap(ndc) {
+    const targets = items.filter((it) => it.stamp && it.group.visible).map((it) => it.stamp.hit)
+    if (!targets.length) return false
+    raycaster.setFromCamera(ndc, camera)
+    const hit = raycaster.intersectObjects(targets, false)[0]
+    if (!hit) return false
+    const i = items.findIndex((it) => it.stamp?.hit === hit.object)
+    items[i].stamp.play()
+    snapTo = i // タップしたスタンプを主にする
+    return true
   }
 
   function dispose() {
@@ -128,7 +148,7 @@ export function createArtBoard({scene, camera, uid}) {
     root.removeFromParent()
   }
 
-  return {setTheme() {}, place, add, update, dragStart, dragMove, dragEnd, dispose}
+  return {setTheme() {}, place, add, update, dragStart, dragMove, dragEnd, tap, dispose}
 }
 
 // ============================================================
@@ -357,6 +377,92 @@ async function buildItem(msg, mine) {
   }
 }
 
+// ============================================================
+// スタンプ 1 件分（スタンプ全体を 1 つの大きな「文字」として、組み上がる / ばらける）
+// ============================================================
+
+function buildStampItem(msg, mine) {
+  const rand = seeded(msg.id)
+  const FOCUS_SIZE = 0.3 // 主のときの大きさ（m）
+  const stamp = createStamp(msg.stamp, {size: 1})
+  const group = new THREE.Group()
+  group.add(stamp.group)
+
+  // ばらけたときの位置・回転（渦の中で漂う）
+  const msgAngle = hash(msg.id) * GOLDEN * 7
+  const sRad = 0.55 + rand() * 0.5
+  const sZ = -0.3 - rand() * 0.8
+  const spin = new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(1.2)
+
+  // 名前・時刻
+  const time = typeof msg.ts === 'number'
+    ? `${new Date(msg.ts).getHours()}:${String(new Date(msg.ts).getMinutes()).padStart(2, '0')}` : ''
+  const lp = Math.round(0.016 * PX_PER_M)
+  const lr = renderTextCanvas(`${mine ? 'あなた' : msg.name || 'ゲスト'}${time ? ` · ${time}` : ''}`, {
+    font: `600 ${Math.round(lp * 0.8)}px -apple-system, "Hiragino Sans", sans-serif`, linePx: lp,
+    color: mine ? '#ffe1a0' : '#ffffff', shadow: {color: 'rgba(0,0,0,0.75)', blur: 8},
+  })
+  const lgeo = new THREE.PlaneGeometry(lr.canvas.width / PX_PER_M, lr.canvas.height / PX_PER_M)
+  const ltex = canvasTexture(lr.canvas)
+  const lmat = new THREE.MeshBasicMaterial({map: ltex, transparent: true, depthWrite: false})
+  const label = new THREE.Mesh(lgeo, lmat)
+  label.renderOrder = 20
+  group.add(label)
+
+  const alignX = mine ? 0.03 : -0.03
+  const blockH = 1.15
+
+  function update(rel, focusHalf, focus, t) {
+    const dist = Math.abs(rel)
+    const disorder = Math.pow(clamp01((dist - 0.6) / 3.2), 1.2)
+    const k = easeInOut(clamp01(disorder * 1.6 - 0.3))
+    const shrink = dist <= 1 ? lerp(1, 0.45, dist) : lerp(0.45, 0.32, Math.min(1, dist - 1))
+    const scale = FOCUS_SIZE * shrink
+    const halfH = (blockH * scale) / 2
+    const near = focusHalf + 0.03 + halfH
+    const off = dist <= 1 ? dist * near : near + (dist - 1) * (halfH * 2 + 0.05)
+
+    const ang = msgAngle + focus * 0.35 + t * 0.03
+    const ax = alignX * clamp01(1 - dist)
+    const ay = -Math.sign(rel) * off
+    const az = -Math.min(dist, 3) * 0.18
+    const sx = Math.cos(ang) * sRad
+    const sy = Math.sin(ang) * sRad * 0.7
+    const sz = sZ + Math.sin(t * 0.6 + sRad * 9) * 0.02
+    group.position.set(lerp(ax, sx, k), lerp(ay, sy, k), lerp(az, sz, k))
+    group.scale.setScalar(lerp(scale, 0.07, k))
+    // 前後は少し傾き、ばらけるとゆっくり回り続ける
+    const wob = Math.min(dist, 2) * 0.15
+    group.rotation.set(
+      lerp(Math.sin(rand.seed + 1) * wob, t * spin.x, k),
+      lerp(Math.sin(rand.seed + 2) * wob, t * spin.y, k),
+      lerp(Math.sin(rand.seed + 3) * wob, t * spin.z, k),
+    )
+    const o = stamp.forceVisible ? 1 : lerp(1, 0.7, disorder)
+    stamp.materials.forEach((m) => (m.opacity = o))
+
+    const focusAmt = clamp01(1 - dist * 1.8)
+    label.visible = focusAmt > 0.01
+    lmat.opacity = focusAmt
+    label.position.set(0, 0.62, 0.01)
+    label.scale.setScalar(1 / Math.max(group.scale.x, 1e-3)) // ラベルは本体の拡大縮小の影響を受けない大きさに
+  }
+
+  return {
+    mine,
+    stamp,
+    group,
+    blockH,
+    baseSize: FOCUS_SIZE,
+    update,
+    dispose() {
+      group.removeFromParent()
+      stamp.dispose()
+      ;[lgeo, ltex, lmat].forEach((d) => d.dispose())
+    },
+  }
+}
+
 // ---------- 固定乱数 ----------
 function hash(str) {
   let h = 2166136261
@@ -369,11 +475,13 @@ function hash(str) {
 
 function seeded(str) {
   let a = Math.floor(hash(str) * 4294967296) || 1
-  return () => {
+  const fn = () => {
     a |= 0
     a = (a + 0x6d2b79f5) | 0
     let t = Math.imul(a ^ (a >>> 15), 1 | a)
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
+  fn.seed = hash(str) * 100 // メッセージごとに固定の値（揺らぎの位相などに使う）
+  return fn
 }

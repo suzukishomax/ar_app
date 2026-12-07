@@ -195,6 +195,36 @@ button {
   user-select: text;
 }
 
+#btn-stamp {
+  width: 44px;
+  flex: none;
+  border: none;
+  border-radius: 12px;
+  background: var(--chip);
+  color: var(--chip-text);
+  font-size: 22px;
+}
+
+#stamp-bar {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  padding: 8px;
+  border-radius: 16px;
+  background: var(--panel);
+}
+#stamp-bar[hidden] { display: none; }
+
+#stamp-bar button {
+  width: 64px;
+  height: 64px;
+  border: none;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.12);
+  font-size: 38px;
+}
+#stamp-bar button:active { transform: scale(0.92); }
+
 #btn-send {
   padding: 0 14px;
   border: none;

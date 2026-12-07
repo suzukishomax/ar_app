@@ -19,6 +19,11 @@ AR 空間に固定されたチャットルーム。1 つのルームで複数人
 - チャット群は 1 枚の平面として空間に固定されるので、スマホを傾ければ斜めに見える。
   見失ったら右上の ⟲ で目の前に置き直す。
   SLAM の推定ノイズによる小刻みな震えは、カメラ姿勢の平滑化（`src/core/pose-filter.js`）で抑えている
+- **アニメーション付きスタンプ**（入力欄の ☺ から）。届いたときに 1 回アニメーションして静止画になり、
+  タップすると再生し直す（LINE と同じ）
+  - ❗ 赤い立体のびっくりマークが跳ねながら 2 回バク転し、着地でつぶれる
+  - 😀 立体の絵文字が遠くから近づいてカメラの横を通り過ぎ、コメント欄に収まる
+  - 😭 顔が震えながら、両目から涙の粒が飛び散る
 - ログイン不要。端末ごとにランダムな ID を保存し、表示名は左下のボタンで変更できる
 - ルームは URL の `?room=名前` で分かれる（既定は `lobby`）。左上のボタンからも変更可
 
@@ -42,6 +47,7 @@ src/chat/board.js          空間に固定するボード（シンプル・近�
 src/chat/art-board.js      アートモードのボード（文字単位で散らばる / 組み上がる）
 src/chat/message-view.js   1 メッセージ → 立体文字 + 枠線の 3D オブジェクト
 src/chat/themes.js         デザイン 2 種（サイズ・傾き・色・アニメーション・装飾）
+src/chat/stamps.js         アニメーション付きスタンプ（3D・再生/静止）
 src/chat/fonts.js          フォント一覧（Google Fonts）
 src/chat/text-canvas.js    折り返し・Canvas 描画
 src/chat/store.js          保存とリアルタイム同期（Firebase / ローカル）
@@ -65,7 +71,8 @@ Firebase Realtime Database（無料の Spark プランで十分）を使う。
 2. 「構築 → Realtime Database → データベースを作成」。ロケーションは
    `asia-southeast1`（シンガポール）など。「ロックモード」で開始してよい
 3. 「ルール」タブに [`database.rules.json`](database.rules.json) の中身を貼って「公開」
-   （誰でも読み書きできるが、追記のみ・200 文字まで・決まった項目だけに制限している）
+   （誰でも読み書きできるが、追記のみ・200 文字まで・決まった項目だけに制限している）。
+   ルールファイルを更新したら（スタンプ追加時など）、同じ手順で貼り直す
 4. 「データ」タブ上部の URL（`https://xxxx-default-rtdb.<region>.firebasedatabase.app`）をコピー
 5. GitHub リポジトリの **Settings → Secrets and variables → Actions → Variables** で
    `FIREBASE_DATABASE_URL` にその URL を登録

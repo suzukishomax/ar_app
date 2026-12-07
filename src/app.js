@@ -12,6 +12,7 @@ import {THEMES} from './chat/themes.js'
 import {FONTS, cssFamily} from './chat/fonts.js'
 import {getIdentity, saveName, getRoomName} from './chat/identity.js'
 import {connectRoom} from './chat/store.js'
+import {STAMPS, isStamp} from './chat/stamps.js'
 
 const $ = (id) => document.getElementById(id)
 const DESIGNS = ['simple', 'future', 'art']
@@ -34,7 +35,7 @@ export function createApp({scene, camera, canvas}) {
       : createBoard({scene, camera, uid: me.uid})
     board.setTheme(THEMES[design])
     board.place()
-    received.forEach((m) => board.add(m))
+    received.forEach((m) => board.add(m)) // 作り直しのときはスタンプを再生しない
   }
   mountBoard()
   document.body.dataset.design = design
@@ -104,7 +105,9 @@ export function createApp({scene, camera, canvas}) {
       if (received.some((r) => r.id === m.id)) return
       received.push(m)
       if (received.length > 100) received.shift()
-      board.add(m)
+      // 届いたばかりのスタンプはアニメーションする（過去ログ読み込みでは静止画）
+      const fresh = typeof m.ts === 'number' && Math.abs(Date.now() - m.ts) < 15000
+      board.add(m, {animate: fresh && isStamp(m.stamp)})
       $('hint').style.opacity = '0'
     },
     onStatus: (s) => {
@@ -123,14 +126,43 @@ export function createApp({scene, camera, canvas}) {
       ['a', 'ミナト', '筆文字もいける', 'fude'],
       [me.uid, me.name, '我が右手に宿りし漆黒の炎よ…', 'mincho'],
       ['b', 'Rei', 'ドット絵フォントで\n改行もできる', 'dot'],
+      ['a', 'ミナト', ':cry', 'gothic'],
       [me.uid, me.name, 'フォントいろいろ選べるのいいね', 'pop'],
+      ['b', 'Rei', ':smile', 'gothic'],
+      [me.uid, me.name, ':bang', 'gothic'],
     ]
     demo.forEach(([uid, name, text, f], i) => {
-      const m = {id: `demo-${i}`, uid, name, text, font: f, ts: now - (demo.length - i) * 60000}
+      const stamp = text.startsWith(':') ? text.slice(1) : undefined
+      const m = {id: `demo-${i}`, uid, name, font: f, ts: now - (demo.length - i) * 60000}
+      if (stamp) m.stamp = stamp
+      else m.text = text
       received.push(m)
       board.add(m)
     })
   }
+
+  // ---- スタンプ ----
+  const stampBar = $('stamp-bar')
+  STAMPS.forEach((st) => {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.textContent = st.label
+    b.title = st.id
+    b.addEventListener('click', async () => {
+      stampBar.hidden = true
+      if (!conn) return
+      try {
+        await conn.send({uid: me.uid, name: me.name, font, stamp: st.id})
+      } catch (err) {
+        console.error(err)
+        alert('スタンプを送信できませんでした（Firebase のルールが古い可能性があります）')
+      }
+    })
+    stampBar.appendChild(b)
+  })
+  $('btn-stamp').addEventListener('click', () => {
+    stampBar.hidden = !stampBar.hidden
+  })
 
   $('chat-form').addEventListener('submit', async (e) => {
     e.preventDefault()
@@ -151,7 +183,7 @@ export function createApp({scene, camera, canvas}) {
   canvas.addEventListener('pointerdown', (e) => {
     if (active) return
     input.blur()
-    active = {id: e.pointerId, y: e.clientY, lastT: e.timeStamp, vy: 0}
+    active = {id: e.pointerId, y: e.clientY, lastT: e.timeStamp, vy: 0, x0: e.clientX, y0: e.clientY, t0: e.timeStamp}
     board.dragStart()
   })
   window.addEventListener('pointermove', (e) => {
@@ -167,6 +199,12 @@ export function createApp({scene, camera, canvas}) {
     if (!active || e.pointerId !== active.id) return
     const idle = e.timeStamp - active.lastT > 80 // 止めてから離したら慣性なし
     board.dragEnd(idle ? 0 : active.vy)
+    // ほとんど動かさずに離した = タップ → スタンプに当たれば再生
+    const moved = Math.hypot(e.clientX - active.x0, e.clientY - active.y0)
+    if (moved < 10 && e.timeStamp - active.t0 < 400) {
+      const r = canvas.getBoundingClientRect()
+      board.tap({x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -((e.clientY - r.top) / r.height) * 2 + 1})
+    }
     active = null
   }
   window.addEventListener('pointerup', end)

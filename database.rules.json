@@ -6,10 +6,11 @@
           ".read": true,
           "$id": {
             ".write": "!data.exists()",
-            ".validate": "newData.hasChildren(['uid', 'name', 'text', 'font', 'ts'])",
+            ".validate": "newData.hasChildren(['uid', 'name', 'font', 'ts']) && (newData.hasChild('text') || newData.hasChild('stamp'))",
             "uid": {".validate": "newData.isString() && newData.val().length <= 64"},
             "name": {".validate": "newData.isString() && newData.val().length <= 20"},
             "text": {".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 200"},
+            "stamp": {".validate": "newData.isString() && newData.val().matches(/^(bang|smile|cry)$/)"},
             "font": {".validate": "newData.isString() && newData.val().length <= 20"},
             "ts": {".validate": "newData.val() === now"},
             "$other": {".validate": false}

@@ -9,6 +9,7 @@
 import * as THREE from 'three'
 import {ensureFont, fontString} from './fonts.js'
 import {PX_PER_M, renderTextCanvas, canvasTexture} from './text-canvas.js'
+import {createStamp} from './stamps.js'
 
 const LABEL_FONT = '-apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif'
 const MONO_FONT = 'ui-monospace, "SF Mono", Menlo, "Hiragino Sans", monospace'
@@ -27,62 +28,85 @@ export async function createMessageView(msg, {mine, theme}) {
   const inner = new THREE.Group() // 登場アニメーション用
   group.add(inner)
 
-  // ---- 本文（立体文字） ----
-  const linePx = Math.round(t.lineH * PX_PER_M)
-  const font = fontString(msg.font, Math.round(linePx * 0.8))
-  const body = renderTextCanvas(msg.text, {font, linePx, maxWidthPx: t.maxTextW * PX_PER_M})
-  const bw = body.textW / PX_PER_M + t.padX * 2
-  const bh = body.textH / PX_PER_M + t.padY * 2
-  const cx = (dir * bw) / 2
-  const cy = bh / 2
-
-  const tex = canvasTexture(body.canvas)
-  const plane = new THREE.PlaneGeometry(body.canvas.width / PX_PER_M, body.canvas.height / PX_PER_M)
-  disposables.push(tex, plane)
-
-  if (t.glow) {
-    const g = renderTextCanvas(msg.text, {
-      font, linePx, maxWidthPx: t.maxTextW * PX_PER_M, glow: linePx * t.glow, color: '#fff',
-    })
-    const gtex = canvasTexture(g.canvas)
-    const gplane = new THREE.PlaneGeometry(g.canvas.width / PX_PER_M, g.canvas.height / PX_PER_M)
-    disposables.push(gtex, gplane)
-    const gm = track(new THREE.MeshBasicMaterial({
-      map: gtex, color: c.glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    }), 0.9)
-    const glowMesh = new THREE.Mesh(gplane, gm)
-    glowMesh.position.set(cx, cy, t.textDepth * 0.5)
-    glowMesh.renderOrder = 5
-    inner.add(glowMesh)
+  let bw = 0
+  let bh = 0
+  let stamp = null
+  if (msg.stamp) {
+    // ---- スタンプ（吹き出しなし。LINE と同じ） ----
+    const size = t.stampSize
+    stamp = createStamp(msg.stamp, {size})
+    bw = bh = size * 1.1
+    stamp.group.position.set((dir * bw) / 2, bh / 2, size * 0.35)
+    // 奥へ倒れたボード（近未来）でも、スタンプは起き上がってこちらを向く
+    const tiltX = theme.board.tilt?.x ?? 0
+    if (tiltX) {
+      stamp.group.rotation.x = -tiltX
+      stamp.group.position.z = size * 0.6
+    }
+    inner.add(stamp.group)
+    stamp.materials.forEach((mat) => materials.push({mat, base: 1}))
+  } else {
+    buildTextBody()
   }
 
-  const near = new THREE.Color(c.sideNear)
-  const far = new THREE.Color(c.sideFar)
-  for (let i = 0; i < t.layers; i++) {
-    const k = i / (t.layers - 1) // 0 = 奥, 1 = 手前の面
-    const isFront = i === t.layers - 1
-    const mat = track(new THREE.MeshBasicMaterial({
-      map: tex,
-      color: isFront ? new THREE.Color(c.front) : far.clone().lerp(near, k),
-      transparent: true,
-      depthWrite: false,
-    }))
-    const m = new THREE.Mesh(plane, mat)
-    m.position.set(cx, cy, t.textDepth * k)
-    m.renderOrder = 10 + i // 奥から順に描く
-    inner.add(m)
-  }
+  function buildTextBody() {
+    // ---- 本文（立体文字） ----
+    const linePx = Math.round(t.lineH * PX_PER_M)
+    const font = fontString(msg.font, Math.round(linePx * 0.8))
+    const body = renderTextCanvas(msg.text, {font, linePx, maxWidthPx: t.maxTextW * PX_PER_M})
+    bw = body.textW / PX_PER_M + t.padX * 2
+    bh = body.textH / PX_PER_M + t.padY * 2
+    const cx = (dir * bw) / 2
+    const cy = bh / 2
 
-  // ---- 枠線 ----
-  const shapes = t.style === 'hud' ? hudShapes(bw, bh, dir, t) : bubbleShapes(bw, bh, dir, t)
-  const frameGeo = new THREE.ExtrudeGeometry(shapes, {depth: t.frameDepth, bevelEnabled: false, curveSegments: 8})
-  disposables.push(frameGeo)
-  const frame = new THREE.Mesh(frameGeo, [
-    track(new THREE.MeshBasicMaterial({color: c.frame, transparent: true, depthWrite: false})),
-    track(new THREE.MeshBasicMaterial({color: c.frameSide, transparent: true, depthWrite: false})),
-  ])
-  frame.renderOrder = 2
-  inner.add(frame)
+    const tex = canvasTexture(body.canvas)
+    const plane = new THREE.PlaneGeometry(body.canvas.width / PX_PER_M, body.canvas.height / PX_PER_M)
+    disposables.push(tex, plane)
+
+    if (t.glow) {
+      const g = renderTextCanvas(msg.text, {
+        font, linePx, maxWidthPx: t.maxTextW * PX_PER_M, glow: linePx * t.glow, color: '#fff',
+      })
+      const gtex = canvasTexture(g.canvas)
+      const gplane = new THREE.PlaneGeometry(g.canvas.width / PX_PER_M, g.canvas.height / PX_PER_M)
+      disposables.push(gtex, gplane)
+      const gm = track(new THREE.MeshBasicMaterial({
+        map: gtex, color: c.glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      }), 0.9)
+      const glowMesh = new THREE.Mesh(gplane, gm)
+      glowMesh.position.set(cx, cy, t.textDepth * 0.5)
+      glowMesh.renderOrder = 5
+      inner.add(glowMesh)
+    }
+
+    const near = new THREE.Color(c.sideNear)
+    const far = new THREE.Color(c.sideFar)
+    for (let i = 0; i < t.layers; i++) {
+      const k = i / (t.layers - 1) // 0 = 奥, 1 = 手前の面
+      const isFront = i === t.layers - 1
+      const mat = track(new THREE.MeshBasicMaterial({
+        map: tex,
+        color: isFront ? new THREE.Color(c.front) : far.clone().lerp(near, k),
+        transparent: true,
+        depthWrite: false,
+      }))
+      const m = new THREE.Mesh(plane, mat)
+      m.position.set(cx, cy, t.textDepth * k)
+      m.renderOrder = 10 + i // 奥から順に描く
+      inner.add(m)
+    }
+
+    // ---- 枠線 ----
+    const shapes = t.style === 'hud' ? hudShapes(bw, bh, dir, t) : bubbleShapes(bw, bh, dir, t)
+    const frameGeo = new THREE.ExtrudeGeometry(shapes, {depth: t.frameDepth, bevelEnabled: false, curveSegments: 8})
+    disposables.push(frameGeo)
+    const frame = new THREE.Mesh(frameGeo, [
+      track(new THREE.MeshBasicMaterial({color: c.frame, transparent: true, depthWrite: false})),
+      track(new THREE.MeshBasicMaterial({color: c.frameSide, transparent: true, depthWrite: false})),
+    ])
+    frame.renderOrder = 2
+    inner.add(frame)
+  }
 
   // ---- 名前・時刻 ----
   let h = bh
@@ -148,8 +172,10 @@ export async function createMessageView(msg, {mine, theme}) {
       group.visible = a > 0.01
       for (const {mat, base} of materials) mat.opacity = a * base
     },
+    stamp,
     dispose() {
       group.removeFromParent()
+      stamp?.dispose()
       disposables.forEach((d) => d.dispose())
     },
   }
