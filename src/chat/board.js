@@ -172,5 +172,14 @@ export function createBoard({scene, camera, uid}) {
     decor?.update(dt, scroll)
   }
 
-  return {setTheme, place, add, update, dragStart, dragMove, dragEnd}
+  function dispose() {
+    gen++
+    views.forEach((v) => v.dispose())
+    views = []
+    decor?.dispose()
+    decor = null
+    root.removeFromParent()
+  }
+
+  return {setTheme, place, add, update, dragStart, dragMove, dragEnd, dispose}
 }

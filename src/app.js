@@ -7,24 +7,36 @@
 // 戻り値の update(dt) は毎フレーム呼ばれる。
 
 import {createBoard} from './chat/board.js'
+import {createArtBoard} from './chat/art-board.js'
 import {THEMES} from './chat/themes.js'
 import {FONTS, cssFamily} from './chat/fonts.js'
 import {getIdentity, saveName, getRoomName} from './chat/identity.js'
 import {connectRoom} from './chat/store.js'
 
 const $ = (id) => document.getElementById(id)
+const DESIGNS = ['simple', 'future', 'art']
 
 export function createApp({scene, camera, canvas}) {
   const me = getIdentity()
   const room = getRoomName()
   const params = new URLSearchParams(location.search)
-  // デザイン: ?design=simple|future > 前回の選択 > シンプル
-  let design = [params.get('design'), localStorage.getItem('archat:design')].find((d) => THEMES[d]) || 'simple'
+  // デザイン: ?design=simple|future|art > 前回の選択 > シンプル
+  let design = [params.get('design'), localStorage.getItem('archat:design')].find((d) => DESIGNS.includes(d)) || 'simple'
   let font = FONTS.some((f) => f.id === localStorage.getItem('archat:font')) ? localStorage.getItem('archat:font') : FONTS[0].id
 
-  const board = createBoard({scene, camera, uid: me.uid})
-  board.setTheme(THEMES[design])
-  board.place()
+  // デザインごとにボードを作り直し、受信済みメッセージを流し込む
+  const received = []
+  let board = null
+  const mountBoard = () => {
+    board?.dispose()
+    board = design === 'art'
+      ? createArtBoard({scene, camera, uid: me.uid})
+      : createBoard({scene, camera, uid: me.uid})
+    board.setTheme(THEMES[design])
+    board.place()
+    received.forEach((m) => board.add(m))
+  }
+  mountBoard()
   document.body.dataset.design = design
 
   // ---- 上部バー ----
@@ -46,8 +58,7 @@ export function createApp({scene, camera, canvas}) {
     localStorage.setItem('archat:design', design)
     document.body.dataset.design = design
     syncDesign()
-    board.setTheme(THEMES[design])
-    board.place()
+    mountBoard()
   }))
   syncDesign()
 
@@ -90,6 +101,9 @@ export function createApp({scene, camera, canvas}) {
   let conn = null
   connectRoom(room, {
     onMessage: (m) => {
+      if (received.some((r) => r.id === m.id)) return
+      received.push(m)
+      if (received.length > 100) received.shift()
       board.add(m)
       $('hint').style.opacity = '0'
     },
@@ -111,7 +125,11 @@ export function createApp({scene, camera, canvas}) {
       ['b', 'Rei', 'ドット絵フォントで\n改行もできる', 'dot'],
       [me.uid, me.name, 'フォントいろいろ選べるのいいね', 'pop'],
     ]
-    demo.forEach(([uid, name, text, f], i) => board.add({id: `demo-${i}`, uid, name, text, font: f, ts: now - (demo.length - i) * 60000}))
+    demo.forEach(([uid, name, text, f], i) => {
+      const m = {id: `demo-${i}`, uid, name, text, font: f, ts: now - (demo.length - i) * 60000}
+      received.push(m)
+      board.add(m)
+    })
   }
 
   $('chat-form').addEventListener('submit', async (e) => {
