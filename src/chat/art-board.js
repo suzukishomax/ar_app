@@ -19,7 +19,7 @@ const CELL = 96 // アトラスの 1 文字のピクセル数
 const LAYERS = 4 // 立体文字の厚みの層数
 const DEPTH = 0.16 // 文字サイズに対する厚み
 const DISTANCE = 1.0 // カメラからボード中心までの距離（m）
-const BASE_Y = -0.05 // ボード中心の高さ（カメラ基準）
+const BASE_Y = 0.07 // ボード中心の高さ（カメラ基準。下の入力欄に隠れないよう少し上）
 const MSG_PER_PX = 1 / 200 // ドラッグ 1px で進むメッセージ数
 const GOLDEN = Math.PI * (3 - Math.sqrt(5)) // メッセージごとの散らばる方角を黄金角でずらす
 
@@ -116,10 +116,9 @@ export function createArtBoard({scene, camera, uid}) {
 
     // 主のメッセージの高さに合わせて前後の間隔を空ける
     const fi = THREE.MathUtils.clamp(Math.round(focus), 0, max)
-    const focusH = items[fi] ? items[fi].blockH * items[fi].baseSize : 0.2
-    const spacing = Math.max(0.24, focusH / 2 + 0.14)
+    const focusHalf = items[fi] ? (items[fi].blockH * items[fi].baseSize) / 2 : 0.1
 
-    items.forEach((item, i) => item.update(i - focus, spacing, focus, time))
+    items.forEach((item, i) => item.update(i - focus, focusHalf, focus, time))
   }
 
   function dispose() {
@@ -157,58 +156,65 @@ async function buildItem(msg, mine) {
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
 
-  // 1 行の文字数: 全体が四角っぽくまとまる長さ。ただし自分で改行した行は 12 文字までそのまま
-  const longest = Math.max(...String(msg.text).split('\n').map((l) => Array.from(l).length))
-  const hasBreak = String(msg.text).includes('\n')
-  const perLine = THREE.MathUtils.clamp(
-    hasBreak ? Math.max(longest, 3) : Math.ceil(Math.sqrt(n * 1.6)), 3, 12)
+  // ---- 組み方: 主になったとき一番大きく見える 1 行の文字数を選ぶ ----
+  const MAX_W = 0.48 // 主の横幅の上限（m）。スマホ縦画面で 1m 先に見える幅 ≈ 0.56m
+  const MAX_H = 0.48 // 主の高さの上限（m）。前後のメッセージが画面に収まるように
+  const MAX_SIZE = 0.15 // 1 文字の大きさの上限（m）
   const LINE = 1.25
-  const out = [] // 1 文字ごとのデータ
-  let x = 0
-  let line = 0
-  let g = 0
-  for (const ch of chars) {
-    if (ch === '\n') {
-      x = 0
-      line++
-      continue
-    }
-    const adv = Math.max(0.35, ctx.measureText(ch).width / fontPx)
-    if (x > 0 && x + adv > perLine) {
-      x = 0
-      line++
-    }
-    if (ch.trim() !== '') {
-      const col = g % cols
-      const row = Math.floor(g / cols)
-      ctx.fillText(ch, (col + 0.5) * CELL, (row + 0.53) * CELL)
-      g++
-      out.push({
-        u0: col / cols, u1: (col + 1) / cols,
-        vTop: 1 - row / rows, vBot: 1 - (row + 1) / rows,
-        lx: x + adv / 2, ly: line,
-        // 組み上がったときの揺らぎ（読める範囲で少しだけ）
-        jx: (rand() - 0.5) * 0.08, jy: (rand() - 0.5) * 0.12,
-        jrx: (rand() - 0.5) * 0.25, jry: (rand() - 0.5) * 0.35, jrz: (rand() - 0.5) * 0.28,
-        js: 1 + (rand() - 0.5) * 0.36,
-        // ばらけたときの位置（ボード周りの渦。メッセージごとに方角を変える）
-        sAng: (rand() - 0.5) * 1.6, sRad: 0.5 + rand() * 0.75, sZ: -0.1 - rand() * 1.1, sY: (rand() - 0.5) * 0.25,
-        srx: (rand() - 0.5) * Math.PI * 2, sry: (rand() - 0.5) * Math.PI * 2, srz: (rand() - 0.5) * Math.PI * 2,
-        ss: 0.35 + rand() * 0.75,
-        delay: rand(), // ばらけ始めるタイミングのずれ
-      })
-    }
-    x += adv
+  const advs = chars.map((ch) => (ch === '\n' ? 0 : Math.max(0.35, ctx.measureText(ch).width / fontPx)))
+  const layout = (perLine) => {
+    const pos = []
+    let x = 0
+    let line = 0
+    let w = 0
+    chars.forEach((ch, i) => {
+      if (ch === '\n') {
+        x = 0
+        line++
+        return
+      }
+      if (x > 0 && x + advs[i] > perLine) {
+        x = 0
+        line++
+      }
+      if (ch.trim() !== '') pos.push({x: x + advs[i] / 2, line})
+      x += advs[i]
+      w = Math.max(w, x)
+    })
+    const blockW = Math.max(w, 1)
+    const blockH = (line + 1) * LINE
+    return {pos, blockW, blockH, size: Math.min(MAX_SIZE, MAX_W / blockW, MAX_H / blockH)}
   }
-  const lines = line + 1
-  const blockW = Math.min(perLine, Math.max(...out.map((c) => c.lx + 0.5), 1))
-  const blockH = lines * LINE
-  for (const c of out) {
-    c.lx -= blockW / 2
-    c.ly = blockH / 2 - (c.ly + 0.5) * LINE
+  let best = layout(3)
+  for (let p = 2; p <= 14; p++) {
+    const l = layout(p)
+    if (l.size > best.size + 1e-6) best = l
   }
-  // 主になったときの文字サイズ: 横 0.6m・縦 0.55m に収まる範囲で大きく
-  const baseSize = Math.min(0.09, 0.6 / blockW, 0.55 / blockH)
+  const {blockW, blockH, size: baseSize} = best
+
+  // ---- アトラスに文字を描き、1 文字ごとのデータを作る ----
+  const out = []
+  best.pos.forEach((p, g) => {
+    const ch = glyphs[g]
+    const col = g % cols
+    const row = Math.floor(g / cols)
+    ctx.fillText(ch, (col + 0.5) * CELL, (row + 0.53) * CELL)
+    out.push({
+      u0: col / cols, u1: (col + 1) / cols,
+      vTop: 1 - row / rows, vBot: 1 - (row + 1) / rows,
+      lx: p.x - blockW / 2,
+      ly: blockH / 2 - (p.line + 0.5) * LINE,
+      // 組み上がったときの揺らぎ（読める範囲で少しだけ）
+      jx: (rand() - 0.5) * 0.08, jy: (rand() - 0.5) * 0.12,
+      jrx: (rand() - 0.5) * 0.25, jry: (rand() - 0.5) * 0.35, jrz: (rand() - 0.5) * 0.28,
+      js: 1 + (rand() - 0.5) * 0.36,
+      // ばらけたときの位置（ボード周りの渦。メッセージごとに方角を変える）
+      sAng: (rand() - 0.5) * 1.6, sRad: 0.5 + rand() * 0.75, sZ: -0.1 - rand() * 1.1, sY: (rand() - 0.5) * 0.25,
+      srx: (rand() - 0.5) * Math.PI * 2, sry: (rand() - 0.5) * Math.PI * 2, srz: (rand() - 0.5) * Math.PI * 2,
+      ss: 0.35 + rand() * 0.75,
+      delay: rand(), // ばらけ始めるタイミングのずれ
+    })
+  })
   const msgAngle = hash(msg.id) * GOLDEN * 7
 
   // ---- ジオメトリ（文字 × 層 × 4 頂点） ----
@@ -272,17 +278,26 @@ async function buildItem(msg, mine) {
   const m4 = new THREE.Matrix4()
   const eul = new THREE.Euler()
   const e = m4.elements
-  const alignX = mine ? 0.05 : -0.05
+  const alignX = mine ? 0.03 : -0.03
 
-  function update(rel, spacing, focus, t) {
+  function update(rel, focusHalf, focus, t) {
     const dist = Math.abs(rel)
-    // 崩れ具合: 主 = 0 / 前後 ≈ 0.2（少し崩れる）/ 2 つ先 ≈ 0.5 / 3 つ先以降 ≈ 1（ばらばら）
-    const disorder = Math.pow(clamp01((dist - 0.15) / 3), 1.3)
-    // 主の位置からのずれ（前後は上下に並び、小さく・奥へ）
+    // 崩れ具合（文字が散らばる割合）:
+    //   主 = 0 / 前後 ≈ 0.08（ほぼ組み上がる）/ 2 つ先 ≈ 0.37（形を作ろうとしている）/ 4 つ先〜 = 1（ばらばら）
+    const disorder = Math.pow(clamp01((dist - 0.6) / 3.2), 1.2)
+    // 組み上がった状態での揺らぎの強さ: 主 = 1 / 前後 = 3 倍（かろうじて読める）/ 2 つ先 = 4 倍
+    const wobble = 1 + Math.min(dist, 1) * 2 + Math.max(0, Math.min(dist, 2) - 1)
+
+    // 前後の文字サイズ: 主の 45%（2 つ先は 32%）。小さすぎると読めないので下限あり
+    const shrink = dist <= 1 ? lerp(1, 0.45, dist) : lerp(0.45, 0.32, Math.min(1, dist - 1))
+    const scale = Math.max(baseSize * shrink, 0.026 * Math.min(1, shrink / 0.45))
+    // 位置: 前後は主のすぐ上下（主の高さ + 余白）、2 つ先はその外側を詰めて奥へ
+    const halfH = (blockH * scale) / 2
+    const near = focusHalf + 0.03 + halfH
+    const off = dist <= 1 ? dist * near : near + (dist - 1) * (halfH * 2 + 0.05)
     const cx = alignX * clamp01(1 - dist)
-    const cy = -rel * spacing
-    const cz = -Math.min(dist, 2) * 0.15
-    const scale = baseSize * lerp(1, 0.42, Math.min(1, dist))
+    const cy = -Math.sign(rel) * off
+    const cz = -Math.min(dist, 3) * 0.18
     const swirl = msgAngle + focus * 0.35 + t * 0.03 // スクロールと時間で渦がゆっくり回る
 
     const N = out.length
@@ -295,11 +310,12 @@ async function buildItem(msg, mine) {
       const sy = Math.sin(ang) * c.sRad * 0.7 + c.sY
       const sz = c.sZ + Math.sin(t * 0.6 + c.delay * 6.28) * 0.02 // ばらけた文字はふわふわ漂う
 
-      const px = lerp(cx + (c.lx + c.jx) * scale, sx, k)
-      const py = lerp(cy + (c.ly + c.jy) * scale, sy, k)
-      const pz = lerp(cz, sz, k)
-      const size = lerp(scale * c.js, 0.05 * c.ss, k)
-      eul.set(lerp(c.jrx * 0.3, c.srx, k), lerp(c.jry * 0.3, c.sry, k), lerp(c.jrz * 0.4, c.srz, k))
+      const px = lerp(cx + (c.lx + c.jx * wobble) * scale, sx, k)
+      const py = lerp(cy + (c.ly + c.jy * wobble) * scale, sy, k)
+      const pz = lerp(cz + c.jx * (wobble - 1) * scale * 2, sz, k) // 崩れかけの文字は前後にも少しずれる
+      const js = 1 + (c.js - 1) * Math.min(wobble, 2.5)
+      const size = lerp(scale * js, 0.05 * c.ss, k)
+      eul.set(lerp(c.jrx * 0.3 * wobble, c.srx, k), lerp(c.jry * 0.3 * wobble, c.sry, k), lerp(c.jrz * 0.4 * wobble, c.srz, k))
       m4.makeRotationFromEuler(eul)
 
       const h = size / 2
@@ -313,7 +329,7 @@ async function buildItem(msg, mine) {
       }
     }
     posAttr.needsUpdate = true
-    mat.opacity = lerp(1, 0.7, disorder)
+    mat.opacity = lerp(dist < 1 ? 1 : 0.9, 0.7, disorder)
 
     // 名前ラベル: 組み上がったブロックの上の角
     const focusAmt = clamp01(1 - dist * 1.8)
