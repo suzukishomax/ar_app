@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>AR Text Base</title>
+    <title>AR Chat Room</title>
 
     <!-- フレームワーク層（MIT / npm から public/external にコピー） -->
     <script src="./external/xrextras/xrextras.js"></script>
@@ -17,17 +17,36 @@
       src="https://cdn.jsdelivr.net/npm/@8thwall/engine-binary@1.0.0/dist/xr.js"
     ></script>
 
+    <!-- チャット文字のフォント（日本語対応 Google Fonts。URL は src/chat/fonts.js と揃える） -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=DotGothic16&family=Noto+Sans+JP:wght@900&family=Reggae+One&family=Shippori+Mincho+B1:wght@800&family=Yuji+Syuku&family=Zen+Maru+Gothic:wght@700&display=swap"
+    />
+
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
     <canvas id="camerafeed"></canvas>
 
+    <div id="topbar">
+      <button type="button" id="room-btn" title="ルームを変える"># lobby</button>
+      <span id="status" data-state="connecting"></span>
+      <div id="design-seg" role="group" aria-label="デザイン">
+        <button type="button" data-design="simple">シンプル</button>
+        <button type="button" data-design="future">近未来</button>
+      </div>
+      <button type="button" id="btn-recenter" title="目の前に置き直す">⟲</button>
+    </div>
+
     <div id="ui">
-      <p id="hint">床・机・壁をタップすると文字を置けます</p>
-      <form id="note-form" autocomplete="off">
-        <input id="note-text" type="text" maxlength="40" value="Hello AR" placeholder="置きたい文字" />
-        <button type="button" id="btn-undo" title="ひとつ戻す">↶</button>
-        <button type="button" id="btn-clear" title="全部消す">✕</button>
+      <p id="hint">ドラッグで上下にスクロール ・ ⟲ で目の前に置き直す</p>
+      <div id="font-bar"></div>
+      <form id="chat-form" autocomplete="off">
+        <button type="button" id="name-btn" title="表示名を変える">ゲスト</button>
+        <input id="chat-text" type="text" maxlength="200" placeholder="メッセージ" enterkeyhint="send" />
+        <button type="submit" id="btn-send">送信</button>
       </form>
       <p id="credit">AR: 8th Wall Engine © Niantic Spatial, Inc.</p>
     </div>

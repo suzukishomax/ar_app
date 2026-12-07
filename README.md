@@ -1,3 +1,75 @@
+# AR チャットルーム（feature/ar-chat ブランチ）
+
+AR 空間に固定されたチャットルーム。1 つのルームで複数人がリアルタイムにコメントし合う。
+
+- 相手のコメントは**左**、自分のコメントは**右**
+- 画面を**ドラッグ**するとチャットが上下にスクロール（指を離すと慣性で流れる）
+- 文字は**押し出した立体文字**。吹き出しの中は透過で、**枠線だけ**が立体で浮かぶ
+- フォントは 7 種類から選べる（ゴシック / 極太 / 丸 / 明朝 / 筆 / ドット / ポップ）。
+  フォントはメッセージごとに保存されるので、相手にも同じフォントで見える
+- デザインは画面右上で切り替え
+  - **シンプル** … LINE と同じく上から下へ流れる、正面向きの縦の板
+  - **近未来** … 一点透視で奥へ倒した板。上にスクロールすると**右奥**へ流れていく。
+    発光する立体文字・HUD 風ブラケット・グリッド・浮遊粒子・登場時のグリッチ
+- チャット群は 1 枚の平面として空間に固定されるので、スマホを傾ければ斜めに見える。
+  見失ったら右上の ⟲ で目の前に置き直す
+- ログイン不要。端末ごとにランダムな ID を保存し、表示名は左下のボタンで変更できる
+- ルームは URL の `?room=名前` で分かれる（既定は `lobby`）。左上のボタンからも変更可
+
+### URL パラメータ
+
+| パラメータ | 内容 |
+|---|---|
+| `?room=xxx` | ルーム名（英数字・`-`・`_`） |
+| `?design=simple` / `?design=future` | 最初に表示するデザイン |
+| `?desktop` | PC 用プレビュー（カメラなし）。複数タブで開けばチャットの動作確認ができる |
+| `?demo` | サンプル会話を表示（DB には保存しない） |
+
+例: `https://<user>.github.io/<repo>/feature-ar-chat/?desktop&demo&design=future`
+
+### 構成（チャット部分）
+
+```
+src/app.js                 チャットの UI・接続・ドラッグ操作のまとめ役
+src/chat/board.js          空間に固定するボード（配置・レイアウト・スクロール・慣性）
+src/chat/message-view.js   1 メッセージ → 立体文字 + 枠線の 3D オブジェクト
+src/chat/themes.js         デザイン 2 種（サイズ・傾き・色・アニメーション・装飾）
+src/chat/fonts.js          フォント一覧（Google Fonts）
+src/chat/text-canvas.js    折り返し・Canvas 描画
+src/chat/store.js          保存とリアルタイム同期（Firebase / ローカル）
+src/chat/identity.js       ログインなしの簡易 ID・ルーム名
+src/core/desktop.js        ?desktop 用の PC プレビュー
+database.rules.json        Firebase のセキュリティルール
+```
+
+立体文字は、文字を描いたテクスチャの板を奥行き方向に何枚も重ねて作っている
+（three.js の TextGeometry は日本語フォントだと変換データが数十 MB になるため）。
+
+## データベース（Firebase Realtime Database）の準備
+
+GitHub Pages は静的ホスティングなので、メッセージの保存とリアルタイム配信は
+Firebase Realtime Database（無料の Spark プランで十分）を使う。
+**未設定のままでも動く**（その場合は同じブラウザのタブ間だけで同期する「ローカルモード」。
+右上の丸が黄色になる。緑 = オンライン）。
+
+1. [Firebase コンソール](https://console.firebase.google.com/) でプロジェクトを作成
+   （Google アナリティクスは不要）
+2. 「構築 → Realtime Database → データベースを作成」。ロケーションは
+   `asia-southeast1`（シンガポール）など。「ロックモード」で開始してよい
+3. 「ルール」タブに [`database.rules.json`](database.rules.json) の中身を貼って「公開」
+   （誰でも読み書きできるが、追記のみ・200 文字まで・決まった項目だけに制限している）
+4. 「データ」タブ上部の URL（`https://xxxx-default-rtdb.<region>.firebasedatabase.app`）をコピー
+5. GitHub リポジトリの **Settings → Secrets and variables → Actions → Variables** で
+   `FIREBASE_DATABASE_URL` にその URL を登録
+6. ブランチに push すると、Actions がその URL を埋め込んでビルド・デプロイする
+
+ローカル開発で Firebase につなぐ場合は `.env.example` を `.env.local` にコピーして URL を入れる。
+
+> ログインなしなので、URL を知っている人は誰でも書き込める。社外に広く公開する場合は
+> Firebase の匿名認証 + App Check を追加すること。
+
+---
+
 # AR Text Base（8th Wall × three.js）
 
 スマホのブラウザだけで動く Web AR の **土台（main ブランチ）**。
