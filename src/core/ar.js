@@ -6,16 +6,23 @@
 //   3. three.js のシーン準備ができたら createApp(ctx) を呼ぶ
 // createApp は {update?(dt)} を返せば毎フレーム呼ばれる。
 
+import {createPoseFilter} from './pose-filter.js'
+
 const CAMERA_HEIGHT = 1.5 // 初期カメラの高さ。地面 y=0 からの距離がワールドの縮尺（≒メートル）になる
 
 export function startAR({canvas, createApp}) {
   let app = null
   let last = performance.now()
+  let camera = null
+  // カメラ姿勢の震えを抑える（?smooth=0 で無効にして比較できる）
+  const smoothing = new URLSearchParams(location.search).get('smooth') !== '0'
+  const poseFilter = createPoseFilter()
 
   const appModule = {
     name: 'app',
     onStart: () => {
-      const {scene, camera, renderer} = XR8.Threejs.xrScene()
+      const {scene, renderer} = XR8.Threejs.xrScene()
+      camera = XR8.Threejs.xrScene().camera
 
       scene.add(new THREE.AmbientLight(0xffffff, 1.2))
       const sun = new THREE.DirectionalLight(0xffffff, 1.5)
@@ -29,12 +36,22 @@ export function startAR({canvas, createApp}) {
         facing: camera.quaternion,
       })
 
-      app = createApp({scene, camera, renderer, canvas, recenter: () => XR8.XrController.recenter()})
+      const recenter = () => {
+        poseFilter.reset()
+        XR8.XrController.recenter()
+      }
+      app = createApp({scene, camera, renderer, canvas, recenter})
     },
-    onUpdate: () => {
+    // XR8.Threejs の onUpdate が SLAM の生の姿勢をカメラに入れた後、描画（onRender）の前に呼ばれる
+    onUpdate: ({processCpuResult}) => {
       const now = performance.now()
       const dt = (now - last) / 1000
       last = now
+      const reality = processCpuResult?.reality
+      if (smoothing && camera && reality?.position && reality?.rotation) {
+        poseFilter.apply(reality.position, reality.rotation, dt, camera.position, camera.quaternion)
+        camera.updateMatrixWorld()
+      }
       app?.update?.(dt)
     },
   }

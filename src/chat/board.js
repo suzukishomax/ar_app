@@ -103,7 +103,7 @@ export function createBoard({scene, camera, uid}) {
   }
 
   function layout() {
-    const {width, margin, gap, windowH} = theme.board
+    const {width, margin, gap, windowH, scrollToNearest} = theme.board
     let y = 0
     for (let i = views.length - 1; i >= 0; i--) {
       const v = views[i]
@@ -112,7 +112,9 @@ export function createBoard({scene, camera, uid}) {
       v.group.position.x = v.mine ? width / 2 - margin : -width / 2 + margin
       y += v.height + gap
     }
-    maxScroll = Math.max(0, y - gap - windowH)
+    maxScroll = scrollToNearest
+      ? views[0]?.targetY ?? 0 // 一番古いメッセージが一番手前（y = 0）に来るまで
+      : Math.max(0, y - gap - windowH)
   }
 
   // ---- ドラッグでスクロール（指の動きにボードが追従） ----

@@ -8,6 +8,7 @@
 //   tilt         ボードの傾き（rad）。x: 奥へ倒す / y: 左右に振る
 //   offset       傾ける前の位置ずらし
 //   scrollPerPx  画面ドラッグ 1px あたりのスクロール量（m）
+//   scrollToNearest  true なら一番古いメッセージを一番手前まで引き寄せられる
 // fade(y0, y1)  ボード上の y 範囲 [y0, y1] にあるメッセージの不透明度
 // animate(view) 登場アニメーション。不透明度の倍率を返す
 // msg           メッセージの見た目（message-view.js 参照）
@@ -87,12 +88,13 @@ const future = {
     offset: {x: -0.14, y: 0, z: 0},
     gap: 0.03,
     margin: 0.02,
-    scrollPerPx: 0.0032,
+    scrollPerPx: 0.0035,
+    scrollToNearest: true, // 過去のメッセージを手前まで引き寄せて読めるように
   },
   fade(y0, y1) {
     const yc = (y0 + y1) / 2
     const far = 1 - smooth(FUTURE_LEN * 0.35, FUTURE_LEN, yc) // 遠いほど闇に溶ける
-    const nearCut = clamp01(y0 / 0.06 + 1)
+    const nearCut = clamp01(y0 / 0.12 + 1) // 手前の端を越えたら消える
     return far * nearCut
   },
   animate(view) {
